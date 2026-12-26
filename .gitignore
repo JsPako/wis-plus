@@ -20,3 +20,6 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+
+# --- Crash reports (user generated) ---
+crash_reports/
