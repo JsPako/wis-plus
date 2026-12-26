@@ -1,0 +1,22 @@
+# --- Large reference PDFs (keep folder structure, ignore contents) ---
+pdfs/**
+!pdfs/.gitkeep
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# --- Temporary / backup files ---
+*.tmp
+*~
+*.bak
+*.log
+
+# --- Python (if scripts are added later) ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
