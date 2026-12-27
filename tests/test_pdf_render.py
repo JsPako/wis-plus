@@ -119,6 +119,10 @@ class TestPdfRender(unittest.TestCase):
         pngs = pdf_render.render_pages(self.pdf, self.tmp / "out", pages=[1], dpi=72)
         self.assertEqual([p.name for p in pngs], ["doc-1.png"])
 
+    def test_empty_page_list_returns_empty_list(self):
+        # pages=[] means no pages requested; must return [] without error.
+        self.assertEqual(pdf_render.render_pages(self.pdf, self.tmp / "out", pages=[]), [])
+
     def test_missing_pdf_raises(self):
         with self.assertRaises(FileNotFoundError):
             pdf_render.render_pages(self.tmp / "nope.pdf", self.tmp / "out")

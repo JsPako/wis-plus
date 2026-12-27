@@ -40,7 +40,8 @@ def render_pages(
 
     pdf_path: source PDF.
     out_dir: created if missing; PNGs are written here.
-    pages: 1-based page numbers to render. None renders every page.
+    pages: 1-based page numbers to render. None renders every page,
+    an empty list returns [] without running pdftoppm.
     dpi: resolution in dots per inch.
 
     Returns only the PNGs produced by this call, sorted by page number,
@@ -53,6 +54,8 @@ def render_pages(
         raise FileNotFoundError(f"No such PDF: {pdf_path}")
     if shutil.which("pdftoppm") is None:
         raise RuntimeError("pdftoppm not found on PATH (install poppler-utils)")
+    if pages is not None and not pages:
+        return []
 
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
