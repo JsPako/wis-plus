@@ -13,8 +13,18 @@ SCHEMA_PATH = Path(__file__).parent / "schema.sql"
 
 
 def ensure_db(db_path: Path = DB_PATH) -> None:
-    """Create the database file with the schema if it is not there yet."""
+    """Create the database file with the schema if it is not there yet.
+
+    An empty file counts as not there yet and gets the schema applied.
+    Raises sqlite3.DatabaseError if an existing file is corrupt or
+    truncated, so problems surface here instead of at query time.
+    """
     if db_path.exists() and db_path.stat().st_size > 0:
+        conn = sqlite3.connect(db_path)
+        try:
+            conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
+        finally:
+            conn.close()
         return
 
     schema = SCHEMA_PATH.read_text(encoding="utf-8")

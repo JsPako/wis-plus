@@ -16,12 +16,17 @@ from typing import Any, Iterator, Optional, Sequence
 
 DB_PATH = Path(__file__).parent / "wis.db"
 
+# How long a connection waits on a locked database before raising,
+# instead of failing immediately with "database is locked".
+BUSY_TIMEOUT_MS = 5000
+
 
 def connect(db_path: Path = DB_PATH) -> sqlite3.Connection:
     """Open a connection with the settings every caller needs."""
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
     return conn
 
 
@@ -61,7 +66,8 @@ def fetch_one(query: str, params: Sequence[Any] = (), db_path: Path = DB_PATH) -
 
 
 # Columns of entries that callers may set. source and topic are NOT NULL
-# and must be provided on insert.
+# and must be provided on insert. Timestamp columns are managed by the
+# schema and the helpers below, never by callers.
 ENTRY_COLUMNS = (
     "source",
     "topic",
@@ -81,6 +87,8 @@ def _check_fields(fields: dict, allowed: Sequence[str]) -> None:
     unknown = set(fields) - set(allowed)
     if unknown:
         raise ValueError(f"unknown field(s): {', '.join(sorted(unknown))}")
+    if "updated_at" in fields:
+        raise ValueError("'updated_at' is managed automatically")
 
 
 def insert_entry(fields: dict, db_path: Path = DB_PATH) -> int:
@@ -98,17 +106,22 @@ def insert_entry(fields: dict, db_path: Path = DB_PATH) -> int:
         return cur.lastrowid
 
 
-def amend_entry(entry_id: int, fields: dict, db_path: Path = DB_PATH) -> None:
-    """Update the given fields of one entry. Raises ValueError if no fields."""
+def amend_entry(entry_id: int, fields: dict, db_path: Path = DB_PATH) -> int:
+    """Update the given fields of one entry.
+
+    Returns the number of rows updated: 0 if the id does not exist.
+    Raises ValueError if no fields are given.
+    """
     _check_fields(fields, ENTRY_COLUMNS)
     if not fields:
         raise ValueError("no fields to amend")
     sets = ", ".join(f"{col} = ?" for col in fields)
     with transaction(db_path) as conn:
-        conn.execute(
+        cur = conn.execute(
             f"UPDATE entries SET {sets}, updated_at = datetime('now') WHERE id = ?",
             tuple(fields.values()) + (entry_id,),
         )
+        return cur.rowcount
 
 
 def delete_entry(entry_id: int, db_path: Path = DB_PATH) -> None:

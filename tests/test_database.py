@@ -75,6 +75,45 @@ class TestDatabase(unittest.TestCase):
         connection.delete_entry(999, db_path=self.db)
         self.assertEqual(connection.fetch_one("SELECT count(*) AS n FROM entries", db_path=self.db)["n"], 0)
 
+    def test_amend_returns_rowcount(self):
+        entry_id = connection.insert_entry(
+            {"source": "WIS", "topic": "chassis"}, db_path=self.db
+        )
+        self.assertEqual(connection.amend_entry(entry_id, {"notes": "a"}, db_path=self.db), 1)
+        self.assertEqual(connection.amend_entry(999, {"notes": "a"}, db_path=self.db), 0)
+
+    def test_updated_at_cannot_be_set_by_caller(self):
+        entry_id = connection.insert_entry(
+            {"source": "WIS", "topic": "chassis"}, db_path=self.db
+        )
+        with self.assertRaises(ValueError):
+            connection.insert_entry(
+                {"source": "WIS", "topic": "chassis", "updated_at": "2020-01-01"}, db_path=self.db
+            )
+        with self.assertRaises(ValueError):
+            connection.amend_entry(entry_id, {"updated_at": "2020-01-01"}, db_path=self.db)
+
+    def test_connect_sets_pragmas(self):
+        conn = connection.connect(self.db)
+        try:
+            self.assertEqual(conn.execute("PRAGMA foreign_keys").fetchone()[0], 1)
+            self.assertEqual(conn.execute("PRAGMA busy_timeout").fetchone()[0], connection.BUSY_TIMEOUT_MS)
+        finally:
+            conn.close()
+
+    def test_corrupt_file_raises_loudly(self):
+        # Garbage bytes where a database should be
+        self.db.write_bytes(b"not a sqlite file" * 64)
+        with self.assertRaises(sqlite3.DatabaseError):
+            ensure_db(self.db)
+
+    def test_truncated_file_raises_loudly(self):
+        connection.insert_entry({"source": "WIS", "topic": "chassis"}, db_path=self.db)
+        data = self.db.read_bytes()
+        self.db.write_bytes(data[: len(data) // 2])
+        with self.assertRaises(sqlite3.DatabaseError):
+            ensure_db(self.db)
+
 
 if __name__ == "__main__":
     unittest.main()
