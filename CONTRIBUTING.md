@@ -6,12 +6,12 @@
 
 ## Commits
 
-`master` holds standardised release commits in this format:
+Every commit follows this standardised format:
 
     vX.Y.Z: what was added
     one short line saying what the commit does
 
-Version numbers follow semver: patch for fixes, minor for additions, major for breaking changes. `develop` commits do not need versions.
+Version numbers follow semver: patch for fixes, minor for additions, major for breaking changes.
 
 ## Reporting issues
 
