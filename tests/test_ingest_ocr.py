@@ -47,6 +47,26 @@ class TestExtractAnchorsOCR(unittest.TestCase):
         all_text = " ".join(anchor["text"] for anchor in result)
         self.assertIn("HELLO", all_text)
 
+    def test_cropbox_recorded_bboxes_not_shifted(self):
+        # Asymmetric crop: raw /CropBox [60 40 140 160] on a 200x200 page.
+        # The PNG shows the full mediabox (pdftoppm runs without -cropbox),
+        # so bboxes stay in page coordinates: text at raw x=100 lands at 100.
+        pdf = self.write_pdf(
+            [{"lines": [("HELLO", 100, 120)], "cropbox": [60, 40, 140, 160]}]
+        )
+        result = ingest_ocr.extract_anchors(pdf, "doc-1", dpi=200)
+        self.assertGreaterEqual(len(result), 1)
+        self.assertEqual(result[0]["cropbox"], [60.0, 40.0, 140.0, 160.0])
+        for anchor in result:
+            anchors.validate_anchor(anchor)
+            x0, y0, x1, y1 = anchor["bbox"]
+            self.assertAlmostEqual(x0, 100.0, delta=5.0)
+            self.assertLessEqual(x1, 200)
+            self.assertGreaterEqual(y0, 0)
+            self.assertLessEqual(y1, 200)
+        all_text = " ".join(anchor["text"] for anchor in result)
+        self.assertIn("HELLO", all_text)
+
     def test_pages_filter(self):
         pdf = self.write_pdf(
             [{"lines": [("FIRST PAGE", 20, 100)]}, {"lines": [("SECOND PAGE", 20, 100)]}]
@@ -56,6 +76,26 @@ class TestExtractAnchorsOCR(unittest.TestCase):
         all_text = " ".join(anchor["text"] for anchor in result)
         self.assertIn("SECOND", all_text)
         self.assertNotIn("FIRST", all_text)
+
+    def test_duplicate_pages_yield_unique_anchor_ids(self):
+        pdf = self.write_pdf(
+            [{"lines": [("FIRST", 20, 100)]}, {"lines": [("SECOND", 20, 100)]}]
+        )
+        result = ingest_ocr.extract_anchors(pdf, "doc-1", pages=[1, 1], dpi=200)
+        ids = [anchor["anchor_id"] for anchor in result]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual([anchor["page"] for anchor in result], [1] * len(ids))
+
+    def test_pages_returned_sorted_by_page(self):
+        pdf = self.write_pdf(
+            [{"lines": [("FIRST", 20, 100)]}, {"lines": [("SECOND", 20, 100)]}]
+        )
+        result = ingest_ocr.extract_anchors(pdf, "doc-1", pages=[2, 1], dpi=200)
+        self.assertEqual([anchor["page"] for anchor in result], [1, 2])
+
+    def test_empty_page_list_returns_empty_list(self):
+        pdf = self.write_pdf([{"lines": [("FIRST", 20, 100)]}])
+        self.assertEqual(ingest_ocr.extract_anchors(pdf, "doc-1", pages=[], dpi=200), [])
 
     def test_missing_pdf_raises(self):
         with self.assertRaises(FileNotFoundError):

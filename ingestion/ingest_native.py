@@ -8,14 +8,13 @@ pdfplumber output is already upright).
 
 Two coordinate notes:
     Crop: pdfplumber reports word coordinates against the raw mediabox,
-    not the crop box, while pdftoppm (utils.pdf_render) clips rendered
-    PNGs to the crop. To keep the "bbox matches the rendered PNG"
-    invariant, the crop origin is subtracted from every bbox here. The
+    not the crop box, and utils.pdf_render renders the full mediabox
+    because pdftoppm runs without -cropbox. The two agree, so bboxes
+    are left in raw page coordinates and match the rendered PNG. The
     cropbox field records the page crop in the top-left convention, or
     None when the page crop equals the mediabox.
-    Bounds: word boxes are clamped to the rendered page bounds and boxes
-    that vanish (e.g. entirely outside the crop) are dropped, matching
-    what the rendered PNG shows.
+    Bounds: word boxes are clamped to the rendered page bounds; boxes
+    that become degenerate (e.g. entirely off the page) are dropped.
 
 Known pdfplumber artifact: on /Rotate 180 and 270 pages, extracted word
 text is reversed character by character, because pdfplumber sorts
@@ -44,7 +43,8 @@ def extract_anchors(
 
     pdf_path: source PDF. Raises FileNotFoundError if missing.
     doc_id: identifies the document; written into every anchor.
-    pages: 1-based page numbers to extract. None means all pages.
+    pages: 1-based page numbers to extract, in any order; duplicates
+    are dropped. None means all pages, [] yields no anchors.
     Out-of-range page numbers raise ValueError.
 
     Returns anchor dicts matching the contract in ingestion.anchors,
@@ -54,66 +54,52 @@ def extract_anchors(
     if not pdf_path.is_file():
         raise FileNotFoundError(f"No such PDF: {pdf_path}")
 
-    out: list[dict[str, Any]] = []
     with pdfplumber.open(pdf_path) as pdf:
         n_pages = len(pdf.pages)
-        selected = range(1, n_pages + 1) if pages is None else pages
+        selected = list(range(1, n_pages + 1)) if pages is None else list(pages)
         for page_no in selected:
             if not isinstance(page_no, int) or not 1 <= page_no <= n_pages:
                 raise ValueError(f"page {page_no!r} is outside 1..{n_pages}")
+
+        out: list[dict[str, Any]] = []
+        for page_no in sorted(set(selected)):
             out.extend(_page_anchors(pdf.pages[page_no - 1], doc_id, page_no))
     return out
 
 
 def _page_anchors(page: Any, doc_id: str, page_no: int) -> list[dict[str, Any]]:
-    cropbox = _recorded_cropbox(page)
-    origin = (cropbox[0], cropbox[1]) if cropbox is not None else (0.0, 0.0)
-    words = _prepared_words(page.extract_words(), origin, page.width, page.height)
+    cropbox = anchors.recorded_cropbox(page)
+    words = _prepared_words(page.extract_words(), page.width, page.height)
 
     out: list[dict[str, Any]] = []
     for idx, (bbox, text) in enumerate(_group_into_lines(words), start=1):
-        anchor = {
-            "anchor_id": f"p{page_no}-l{idx}",
-            "doc_id": doc_id,
-            "page": page_no,
-            "source_kind": "native",
-            "rotation": int(page.rotation),
-            "cropbox": cropbox,
-            "bbox": bbox,
-            "text": text,
-            "text_sha256": anchors.compute_text_sha256(text),
-        }
-        anchors.validate_anchor(anchor)
-        out.append(anchor)
+        out.append(
+            anchors.build_anchor(
+                anchor_id=f"p{page_no}-l{idx}",
+                doc_id=doc_id,
+                page=page_no,
+                source_kind="native",
+                rotation=int(page.rotation),
+                cropbox=cropbox,
+                bbox=bbox,
+                text=text,
+            )
+        )
     return out
 
 
-def _recorded_cropbox(page: Any) -> Optional[list[float]]:
-    """Page crop as [x0, y0, x1, y1], top-left origin, None if no crop.
-
-    pdfplumber already reports cropbox and mediabox in the top-left
-    convention; rotation is not applied to these boxes. A page whose crop
-    equals its mediabox records None.
-    """
-    crop = tuple(float(v) for v in page.cropbox)
-    if crop == tuple(float(v) for v in page.mediabox):
-        return None
-    return list(crop)
-
-
 def _prepared_words(
-    words: list[dict[str, Any]], origin: tuple[float, float], page_width: float, page_height: float
+    words: list[dict[str, Any]], page_width: float, page_height: float
 ) -> list[tuple[list[float], str]]:
-    """Subtract the crop origin from word boxes, clamp to page bounds.
+    """Clamp word boxes to page bounds.
 
-    Returns (bbox, text) per surviving word. Words that end up degenerate
-    after clamping (e.g. entirely outside the crop) are dropped, matching
-    what pdftoppm renders.
+    Returns (bbox, text) per surviving word. pdfplumber coordinates are
+    already page coordinates matching the rendered PNG, so nothing is
+    shifted. Words that become degenerate after clamping are dropped.
     """
-    ox, oy = origin
     prepared: list[tuple[list[float], str]] = []
     for w in words:
-        box = [w["x0"] - ox, w["top"] - oy, w["x1"] - ox, w["bottom"] - oy]
+        box = [w["x0"], w["top"], w["x1"], w["bottom"]]
         box[0] = max(0.0, box[0])
         box[1] = max(0.0, box[1])
         box[2] = min(page_width, box[2])

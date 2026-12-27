@@ -6,11 +6,12 @@ pytesseract, and maps word boxes back to PDF points.
 
 Coordinates follow the same contract as ingestion/ingest_native.py:
 bbox is [x0, y0, x1, y1] in points, top-left origin, upright-rendered
-space. pdftoppm clips rendered PNGs to the page crop, so the crop origin
-is subtracted from the point-scaled boxes and boxes are clamped to the
-rendered page bounds. The cropbox field records the page crop in the
-top-left convention, or None when the crop equals the mediabox. Rotation
-is taken from the PDF page /Rotate value via pdfplumber.
+space. utils.pdf_render renders the full mediabox: pdftoppm runs without
+-cropbox, so PNG pixels map to page coordinates. Boxes are scaled to
+points and clamped to the rendered page bounds, so they match the
+rendered PNG directly. The cropbox field records the page crop in the
+top-left convention, or None when the crop equals the mediabox.
+Rotation is taken from the PDF page /Rotate value via pdfplumber.
 
 Language handling is deliberately strict: every language pack in the
 requested "+"-joined lang string must be installed for tesseract, or a
@@ -46,7 +47,8 @@ def extract_anchors(
 
     pdf_path: source PDF. Raises FileNotFoundError if missing.
     doc_id: identifies the document; written into every anchor.
-    pages: 1-based page numbers to extract. None means all pages.
+    pages: 1-based page numbers to extract, in any order; duplicates
+    are dropped. None means all pages, [] yields no anchors.
     lang: tesseract language string, "+"-joined (eng, deu, eng+deu),
     defaulting to eng. Missing language packs raise RuntimeError.
     Out-of-range page numbers raise ValueError.
@@ -65,6 +67,9 @@ def extract_anchors(
         for page_no in selected:
             if not isinstance(page_no, int) or not 1 <= page_no <= n_pages:
                 raise ValueError(f"page {page_no!r} is outside 1..{n_pages}")
+        selected = sorted(set(selected))
+        if not selected:
+            return []
 
         with tempfile.TemporaryDirectory() as tmp:
             pngs = pdf_render.render_pages(pdf_path, tmp, pages=selected, dpi=dpi)
@@ -89,43 +94,28 @@ def _check_langs(lang: str) -> None:
 def _png_anchors(
     page: Any, png: Path, doc_id: str, page_no: int, dpi: int, lang: str
 ) -> list[dict[str, Any]]:
-    cropbox = _recorded_cropbox(page)
-    origin = (cropbox[0], cropbox[1]) if cropbox is not None else (0.0, 0.0)
-    words = _ocr_lines(png, origin, page.width, page.height, dpi, lang)
+    cropbox = anchors.recorded_cropbox(page)
+    words = _ocr_lines(png, page.width, page.height, dpi, lang)
 
     out: list[dict[str, Any]] = []
     for idx, (bbox, text) in enumerate(words, start=1):
-        anchor = {
-            "anchor_id": f"p{page_no}-l{idx}",
-            "doc_id": doc_id,
-            "page": page_no,
-            "source_kind": "ocr",
-            "rotation": int(page.rotation),
-            "cropbox": cropbox,
-            "bbox": bbox,
-            "text": text,
-            "text_sha256": anchors.compute_text_sha256(text),
-        }
-        anchors.validate_anchor(anchor)
-        out.append(anchor)
+        out.append(
+            anchors.build_anchor(
+                anchor_id=f"p{page_no}-l{idx}",
+                doc_id=doc_id,
+                page=page_no,
+                source_kind="ocr",
+                rotation=int(page.rotation),
+                cropbox=cropbox,
+                bbox=bbox,
+                text=text,
+            )
+        )
     return out
-
-
-def _recorded_cropbox(page: Any) -> Optional[list[float]]:
-    """Page crop as [x0, y0, x1, y1], top-left origin, None if no crop.
-
-    Mirrors ingestion/ingest_native.py: pdfplumber reports cropbox and
-    mediabox in the top-left convention; rotation is not applied.
-    """
-    crop = tuple(float(v) for v in page.cropbox)
-    if crop == tuple(float(v) for v in page.mediabox):
-        return None
-    return list(crop)
 
 
 def _ocr_lines(
     png: Path,
-    origin: tuple[float, float],
     page_width: float,
     page_height: float,
     dpi: int,
@@ -133,27 +123,29 @@ def _ocr_lines(
 ) -> list[tuple[list[float], str]]:
     """Run tesseract on one rendered page and return (bbox, text) lines.
 
-    Pixel boxes are scaled to points, have the crop origin subtracted and
-    are clamped to the rendered page bounds. Words are grouped into lines
-    by tesseract's (block, par, line) numbering, then lines are returned
-    in reading order: top to bottom, left to right within a line.
+    Pixel boxes are scaled to points and clamped to the rendered page
+    bounds. Words are grouped into lines by tesseract's
+    (block, par, line) numbering, then lines are sorted
+    visually: top to bottom, left to right. Word text is whitespace-
+    normalized so each line's text is a single-spaced run of words.
     """
     scale = 72.0 / dpi
-    ox, oy = origin
-    data = pytesseract.image_to_data(
-        Image.open(png), lang=lang, output_type=pytesseract.Output.DICT
-    )
+    with Image.open(png) as img:
+        data = pytesseract.image_to_data(
+            img, lang=lang, output_type=pytesseract.Output.DICT
+        )
 
     lines: dict[tuple[int, int, int], list[tuple[float, str]]] = {}
     for i, text in enumerate(data["text"]):
-        if not text.strip():
+        text = " ".join(text.split())
+        if not text:
             continue
         key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
         box = [
-            data["left"][i] * scale - ox,
-            data["top"][i] * scale - oy,
-            (data["left"][i] + data["width"][i]) * scale - ox,
-            (data["top"][i] + data["height"][i]) * scale - oy,
+            data["left"][i] * scale,
+            data["top"][i] * scale,
+            (data["left"][i] + data["width"][i]) * scale,
+            (data["top"][i] + data["height"][i]) * scale,
         ]
         box[0] = max(0.0, box[0])
         box[1] = max(0.0, box[1])
@@ -162,16 +154,15 @@ def _ocr_lines(
         if box[2] > box[0] and box[3] > box[1]:
             lines.setdefault(key, []).append((box, text))
 
-    ordered = sorted(lines.items(), key=lambda item: item[0])
-    return [
-        (
-            [
-                min(box[0] for box, _ in words),
-                min(box[1] for box, _ in words),
-                max(box[2] for box, _ in words),
-                max(box[3] for box, _ in words),
-            ],
-            " ".join(text for _, text in sorted(words, key=lambda wt: wt[0][0])),
-        )
-        for _, words in ordered
-    ]
+    out: list[tuple[list[float], str]] = []
+    for words in lines.values():
+        bbox = [
+            min(box[0] for box, _ in words),
+            min(box[1] for box, _ in words),
+            max(box[2] for box, _ in words),
+            max(box[3] for box, _ in words),
+        ]
+        text = " ".join(word_text for _, word_text in sorted(words, key=lambda wt: wt[0][0]))
+        out.append((bbox, text))
+    out.sort(key=lambda line: (line[0][1], line[0][0]))
+    return out

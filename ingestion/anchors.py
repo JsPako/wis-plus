@@ -14,8 +14,13 @@ Coordinate convention (locked here, do not change per extractor):
     rotation = the page rotation in degrees at extraction time, one of
               0, 90, 180, 270. bbox coordinates are always expressed
               for the rendered (upright) page, never the raw PDF page.
-              Extractors must not do the rotation math themselves: they
-              call upright_bbox() so the swap lives in one place.
+              Extractors must not do the rotation math themselves.
+              pdfplumber native output is already upright: pdfplumber
+              applies the page /Rotate value to word coordinates, so
+              ingest_native.py needs no rotation math. OCR boxes are
+              measured on a rendered PNG, which is upright by
+              construction. upright_bbox() maps raw coordinates for any
+              source that reports them unrotated.
 
 Field rules enforced by validate_anchor():
     anchor_id    non-empty str, unique within a document
@@ -32,7 +37,7 @@ Field rules enforced by validate_anchor():
 from __future__ import annotations
 
 import hashlib
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, Optional
 
 SOURCE_KINDS = ("native", "ocr")
 
@@ -49,6 +54,51 @@ ANCHOR_FIELDS = (
 )
 
 _ROTATIONS = (0, 90, 180, 270)
+
+
+def recorded_cropbox(page: Any) -> Optional[list[float]]:
+    """Page crop as [x0, y0, x1, y1], top-left origin, None if no crop.
+
+    Shared by both extractors. pdfplumber reports cropbox and mediabox
+    in the top-left convention; rotation is not applied. A page whose
+    crop equals its mediabox records None.
+    """
+    crop = tuple(float(v) for v in page.cropbox)
+    if crop == tuple(float(v) for v in page.mediabox):
+        return None
+    return list(crop)
+
+
+def build_anchor(
+    *,
+    anchor_id: str,
+    doc_id: str,
+    page: int,
+    source_kind: str,
+    rotation: int,
+    cropbox: Optional[list[float]],
+    bbox: list[float],
+    text: str,
+) -> dict[str, Any]:
+    """Assemble one anchor dict, validate it, and return it.
+
+    Shared by both extractors so the field set and text_sha256 live in
+    one place. Raises ValueError if the assembled anchor breaks the
+    contract; validate_anchor() documents the rules.
+    """
+    anchor: dict[str, Any] = {
+        "anchor_id": anchor_id,
+        "doc_id": doc_id,
+        "page": page,
+        "source_kind": source_kind,
+        "rotation": rotation,
+        "cropbox": cropbox,
+        "bbox": bbox,
+        "text": text,
+        "text_sha256": compute_text_sha256(text),
+    }
+    validate_anchor(anchor)
+    return anchor
 
 
 def compute_text_sha256(text: str) -> str:

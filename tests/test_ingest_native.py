@@ -102,6 +102,23 @@ class TestExtractAnchors(_NativeTestBase):
         self.assertEqual(sorted({a["page"] for a in result}), [1, 3])
         self.assertEqual([a["text"] for a in result], ["Page", "End"])
 
+    def test_duplicate_pages_yield_unique_anchor_ids(self):
+        pdf = self.write_pdf([{"lines": [("First", 20, 100)]}, {"lines": [("Second", 20, 100)]}])
+        result = ingest_native.extract_anchors(pdf, "doc-1", pages=[1, 1])
+        ids = [a["anchor_id"] for a in result]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual([a["page"] for a in result], [1] * len(ids))
+
+    def test_pages_returned_sorted_by_page(self):
+        pdf = self.write_pdf([{"lines": [("First", 20, 100)]}, {"lines": [("Second", 20, 100)]}])
+        result = ingest_native.extract_anchors(pdf, "doc-1", pages=[2, 1])
+        self.assertEqual([a["page"] for a in result], [1, 2])
+        self.assertEqual([a["text"] for a in result], ["First", "Second"])
+
+    def test_empty_page_list_returns_empty_list(self):
+        pdf = self.write_pdf([{"lines": [("First", 20, 100)]}])
+        self.assertEqual(ingest_native.extract_anchors(pdf, "doc-1", pages=[]), [])
+
     def test_blank_page_yields_no_anchors(self):
         pdf = self.write_pdf([{"lines": [("Page", 20, 100)]}, {"lines": []}])
         result = ingest_native.extract_anchors(pdf, "doc-1")
@@ -118,13 +135,16 @@ class TestExtractAnchors(_NativeTestBase):
         with self.assertRaises(ValueError):
             ingest_native.extract_anchors(pdf, "doc-1", pages=[2])
 
-    def test_cropbox_offset_adjusts_bboxes(self):
-        pdf = self.write_pdf([{"lines": [("Hello", 60, 150)], "cropbox": [50, 50, 150, 150]}])
+    def test_cropbox_recorded_bboxes_not_shifted(self):
+        # Asymmetric crop: raw /CropBox [60 40 140 160] on a 200x200 page.
+        # The PNG shows the full mediabox (pdftoppm runs without -cropbox),
+        # so bboxes stay in page coordinates: text at raw x=100 lands at 100.
+        pdf = self.write_pdf([{"lines": [("Hello", 100, 120)], "cropbox": [60, 40, 140, 160]}])
         result = ingest_native.extract_anchors(pdf, "doc-1")
         self.assertEqual(len(result), 1)
-        self.assertEqual(result[0]["cropbox"], [50.0, 50.0, 150.0, 150.0])
-        # Word starts at raw x=60; subtracting the crop origin x0=50 puts it at x=10.
-        self.assertAlmostEqual(result[0]["bbox"][0], 10.0, delta=0.5)
+        self.assertEqual(result[0]["cropbox"], [60.0, 40.0, 140.0, 160.0])
+        self.assertAlmostEqual(result[0]["bbox"][0], 100.0, delta=2.0)
+        self.assertLessEqual(result[0]["bbox"][2], 200.0)
 
 
 class TestRotationHandling(_NativeTestBase):
