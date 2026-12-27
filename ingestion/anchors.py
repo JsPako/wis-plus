@@ -1,9 +1,11 @@
 """Sidecar anchor schema: the data contract for extracted text regions.
 
 One anchor describes one text region on one page of a source document.
-Anchors live in sidecar files next to the PDFs and are the only shape
-the extractors are allowed to produce, so native text extraction and OCR
-must agree on every field.
+Anchors are in-memory shapes passed between the extractors and the
+comparison gate; extracted text now goes to the database (documents and
+pages tables), so no sidecar files are written any more. Anchors are the
+only shape the extractors are allowed to produce, so native text
+extraction and OCR must agree on every field.
 
 Coordinate convention (locked here, do not change per extractor):
     bbox    = [x0, y0, x1, y1], PDF points, origin top-left. Matches
