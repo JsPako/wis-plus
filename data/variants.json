@@ -1,0 +1,168 @@
+{
+  "_note": "Variant ids follow the manuals' own grouping. M103 exists only as the 2.6; the 2.3 is M102. Codes added from random samples: WIS 10002, WIS 30009, WIS 50004, 1992 Service Guide, Haynes 190 Owners Workshop Manual, plus the user-provided M102 engine list. Engine family map: 102.910/919 are 1.8/1.7; 102.921/924/938 are carburettor 2.0; 102.961/962/963 are KE 2.0 (1,997 cc); 102.985 is the 2.3; 102.983/990/991/992 are the 16-valve line. The WIS 10002 grouping of 102.961 under the 2.3 heading is a badging shortcut; displacement data places it in the 2.0 family.",
+  "engines": [
+    {
+      "id": "ALL",
+      "label": "All Engines",
+      "kind": "engine",
+      "aliases": []
+    },
+    {
+      "id": "M102_1.8",
+      "label": "M102 1.8 / 1.7 (102.910 / 102.919)",
+      "kind": "engine",
+      "aliases": [
+        "M102.910",
+        "102.910",
+        "M102 1.8",
+        "190E 1.8",
+        "M102.919",
+        "102.919",
+        "M102 1.7",
+        "190E 1.7"
+      ]
+    },
+    {
+      "id": "M102_2.0",
+      "label": "M102 2.0 (102.962)",
+      "kind": "engine",
+      "aliases": [
+        "M102.962",
+        "102.962",
+        "M102.961",
+        "102.961",
+        "M102.963",
+        "102.963",
+        "102.924",
+        "M102.924",
+        "102.921",
+        "M102.921",
+        "102.938",
+        "M102.938",
+        "M102 2.0",
+        "190E 2.0"
+      ]
+    },
+    {
+      "id": "M102_2.3",
+      "label": "M102 2.3 (102.985)",
+      "kind": "engine",
+      "aliases": [
+        "M102.985",
+        "102.985",
+        "M102 2.3",
+        "190E 2.3"
+      ]
+    },
+    {
+      "id": "M102_16V",
+      "label": "M102 2.3-16 / 2.5-16",
+      "kind": "engine",
+      "aliases": [
+        "M102.983",
+        "102.983",
+        "M102.990",
+        "102.990",
+        "M102.991",
+        "102.991",
+        "M102.992",
+        "102.992",
+        "2.3-16",
+        "2.5-16",
+        "190E 2.3-16",
+        "190E 2.5-16"
+      ]
+    },
+    {
+      "id": "M103_2.6",
+      "label": "M103 2.6 (103.940)",
+      "kind": "engine",
+      "aliases": [
+        "M103.940",
+        "103.940",
+        "M103.942",
+        "103.942",
+        "M103 2.6",
+        "190E 2.6"
+      ]
+    },
+    {
+      "id": "OM601_602",
+      "label": "OM601 / OM602 Diesel",
+      "kind": "engine",
+      "aliases": [
+        "OM601",
+        "OM602",
+        "OM 601",
+        "OM 602",
+        "601.921",
+        "602.911",
+        "602.961",
+        "190D"
+      ]
+    }
+  ],
+  "transmissions": [
+    {
+      "id": "ALL",
+      "label": "All Transmissions",
+      "kind": "transmission",
+      "aliases": []
+    },
+    {
+      "id": "AUTO_722.4",
+      "label": "Automatic (722.4)",
+      "kind": "transmission",
+      "aliases": [
+        "722.4",
+        "722.408",
+        "722.409",
+        "W4A 020",
+        "automatic",
+        "4-speed automatic"
+      ]
+    },
+    {
+      "id": "MANUAL_716.2",
+      "label": "Manual 4-Speed (716.2)",
+      "kind": "transmission",
+      "aliases": [
+        "716.2",
+        "4-speed manual"
+      ]
+    },
+    {
+      "id": "MANUAL_717.4",
+      "label": "Manual 5-Speed (717.4)",
+      "kind": "transmission",
+      "aliases": [
+        "717.4",
+        "717.413",
+        "717.432",
+        "5-speed manual"
+      ]
+    }
+  ],
+  "chassis": [
+    {
+      "id": "CHASSIS_W201",
+      "label": "W201 Chassis (201.0xx / 201.1xx)",
+      "kind": "chassis",
+      "aliases": [
+        "W201",
+        "201",
+        "201.023",
+        "201.024",
+        "201.028",
+        "201.029",
+        "201.034",
+        "201.122",
+        "201.126",
+        "201.128",
+        "190E",
+        "190D",
+        "190"
+      ]
+    }
+  ]
+}

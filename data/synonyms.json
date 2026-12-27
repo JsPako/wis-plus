@@ -1,0 +1,250 @@
+{
+  "_meta": {
+    "note": "Every term belongs to one family only. A search for a family name or any of its synonyms matches the whole family. German KE terms use ASCII spelling (ae/oe/ue) where umlauts occur."
+  },
+  "shock absorber": [
+    "damper",
+    "strut"
+  ],
+  "wishbone": [
+    "control arm",
+    "suspension arm",
+    "track control arm",
+    "lower arm"
+  ],
+  "propeller shaft": [
+    "prop shaft",
+    "driveshaft",
+    "cardan shaft"
+  ],
+  "bonnet": [
+    "hood"
+  ],
+  "boot lid": [
+    "trunk lid",
+    "trunk"
+  ],
+  "anti-roll bar": [
+    "sway bar",
+    "stabiliser bar",
+    "stabilizer bar"
+  ],
+  "steering knuckle": [
+    "stub axle",
+    "hub carrier"
+  ],
+  "track rod": [
+    "tie rod",
+    "track-rod end",
+    "tie-rod end"
+  ],
+  "brake disc": [
+    "brake rotor",
+    "rotor disc"
+  ],
+  "brake caliper": [
+    "caliper"
+  ],
+  "brake pad": [
+    "brake pads",
+    "pads"
+  ],
+  "handbrake": [
+    "parking brake",
+    "emergency brake"
+  ],
+  "gearbox": [
+    "transmission"
+  ],
+  "clutch plate": [
+    "clutch disc",
+    "driven plate"
+  ],
+  "exhaust manifold": [
+    "header"
+  ],
+  "silencer": [
+    "muffler"
+  ],
+  "sump": [
+    "oil pan"
+  ],
+  "cylinder head gasket": [
+    "head gasket"
+  ],
+  "camshaft": [
+    "cam"
+  ],
+  "timing chain": [
+    "cam chain"
+  ],
+  "distributor rotor": [
+    "rotor arm"
+  ],
+  "spark plug": [
+    "sparking plug"
+  ],
+  "fuel injector": [
+    "injection valve",
+    "injector",
+    "einspritzventil"
+  ],
+  "water pump": [
+    "coolant pump"
+  ],
+  "alternator": [
+    "generator",
+    "dynamo"
+  ],
+  "starter motor": [
+    "starter"
+  ],
+  "constant velocity joint": [
+    "cv joint",
+    "driveshaft joint"
+  ],
+  "subframe": [
+    "crossmember",
+    "cross member"
+  ],
+  "windscreen": [
+    "windshield"
+  ],
+  "wing": [
+    "fender"
+  ],
+  "indicator": [
+    "turn signal",
+    "blinker"
+  ],
+  "number plate": [
+    "license plate",
+    "licence plate"
+  ],
+  "petrol": [
+    "gasoline"
+  ],
+  "wheel bolt": [
+    "lug bolt",
+    "wheel nut",
+    "lug nut"
+  ],
+  "spring strut": [
+    "macpherson strut"
+  ],
+  "power steering pump": [
+    "servo pump",
+    "steering pump"
+  ],
+  "vacuum unit": [
+    "vacuum capsule",
+    "vacuum actuator"
+  ],
+  "oil filter": [
+    "lube filter"
+  ],
+  "k-jetronic": [
+    "cis",
+    "continuous injection system",
+    "k-jet",
+    "k jetronic",
+    "kjetronic"
+  ],
+  "fuel distributor": [
+    "mixture control unit",
+    "metering head",
+    "mengenteiler",
+    "gemischregler"
+  ],
+  "warm-up regulator": [
+    "control pressure regulator",
+    "warm up regulator"
+  ],
+  "system pressure regulator": [
+    "primary pressure regulator",
+    "pressure regulating valve"
+  ],
+  "air flow sensor": [
+    "airflow sensor plate",
+    "sensor plate",
+    "air flow meter",
+    "luftmengenmesser"
+  ],
+  "cold start valve": [
+    "start valve",
+    "cold-start injector"
+  ],
+  "thermo time switch": [
+    "thermal time switch",
+    "thermotime switch"
+  ],
+  "auxiliary air valve": [
+    "air bypass valve",
+    "aux air valve"
+  ],
+  "frequency valve": [
+    "lambda control valve",
+    "duty cycle valve"
+  ],
+  "lambda sensor": [
+    "oxygen sensor",
+    "o2 sensor"
+  ],
+  "idle speed screw": [
+    "idle adjusting screw",
+    "idle bypass screw"
+  ],
+  "mixture adjustment screw": [
+    "co adjustment screw",
+    "mixture screw"
+  ],
+  "fuel accumulator": [
+    "accumulator"
+  ],
+  "fuel pump relay": [
+    "pump relay"
+  ],
+  "ke-jetronic": [
+    "ke jetronic",
+    "kejetronic",
+    "ke-jet",
+    "electronic k-jetronic"
+  ],
+  "fault code": [
+    "trouble code",
+    "diagnostic code",
+    "dtc"
+  ],
+  "wiring diagram": [
+    "circuit diagram",
+    "electrical diagram",
+    "schematic"
+  ],
+  "parts catalogue": [
+    "parts catalog",
+    "parts list",
+    "spare parts list"
+  ],
+  "connecting rod": [
+    "conrod"
+  ],
+  "valve lifter": [
+    "tappet",
+    "valve tappet"
+  ],
+  "steering gear": [
+    "steering box",
+    "recirculating ball steering"
+  ],
+  "catalytic converter": [
+    "catalyst"
+  ],
+  "throttle valve": [
+    "throttle body"
+  ],
+  "wheel alignment": [
+    "tracking",
+    "toe-in",
+    "toe setting"
+  ]
+}

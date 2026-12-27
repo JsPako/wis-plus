@@ -1,0 +1,134 @@
+{
+  "_note": "The extractor must choose from these. Engine and gearbox variants are a separate filter, not categories.",
+  "categories": [
+    {
+      "name": "Engine",
+      "subcategories": [
+        "Cylinder Head and Valve Gear",
+        "Timing",
+        "Lubrication",
+        "Cooling",
+        "Fuel and Injection",
+        "K-Jetronic Fuel Injection",
+        "Ignition",
+        "Intake and Exhaust Manifold",
+        "Emission Control",
+        "Exhaust",
+        "Crankshaft and Flywheel",
+        "Engine Mounts",
+        "KE-Jetronic Fuel Injection",
+        "Gaskets and Seals"
+      ]
+    },
+    {
+      "name": "Transmission",
+      "subcategories": [
+        "Automatic",
+        "Manual",
+        "Clutch"
+      ]
+    },
+    {
+      "name": "Suspension",
+      "subcategories": [
+        "Front Suspension",
+        "Steering Knuckle",
+        "Rear Suspension",
+        "Anti-Roll Bar",
+        "Wheel Alignment"
+      ]
+    },
+    {
+      "name": "Steering",
+      "subcategories": [
+        "Steering Box",
+        "Power Steering",
+        "Steering Column"
+      ]
+    },
+    {
+      "name": "Brakes",
+      "subcategories": [
+        "Front Brakes",
+        "Rear Brakes",
+        "Hydraulics",
+        "Handbrake",
+        "ABS"
+      ]
+    },
+    {
+      "name": "Drivetrain",
+      "subcategories": [
+        "Propeller Shaft",
+        "Rear Axle",
+        "Driveshafts",
+        "Differential"
+      ]
+    },
+    {
+      "name": "Electrical",
+      "subcategories": [
+        "Battery and Charging",
+        "Starting",
+        "Lighting",
+        "Instruments",
+        "Wiring",
+        "Central Locking and Windows",
+        "Wiring Diagrams"
+      ]
+    },
+    {
+      "name": "Body",
+      "subcategories": [
+        "Doors",
+        "Bonnet and Boot",
+        "Glass",
+        "Interior",
+        "Exterior Trim",
+        "Sunroof",
+        "Seats and Trim"
+      ]
+    },
+    {
+      "name": "Diagnostics",
+      "subcategories": [
+        "Fault Finding",
+        "Test Procedures",
+        "Specifications and Data",
+        "Fault Codes",
+        "Ignition Diagnostics"
+      ]
+    },
+    {
+      "name": "Climate Control",
+      "subcategories": [
+        "Air Conditioning",
+        "Heating and Ventilation",
+        "Controls"
+      ]
+    },
+    {
+      "name": "Reference",
+      "subcategories": [
+        "Parts Catalogue",
+        "Option Codes",
+        "Model Guides",
+        "Vehicle Identification"
+      ]
+    },
+    {
+      "name": "Maintenance",
+      "subcategories": [
+        "Service Schedules",
+        "Fluids and Capacities",
+        "Garage Tips"
+      ]
+    },
+    {
+      "name": "Other",
+      "subcategories": [
+        "Other"
+      ]
+    }
+  ]
+}
