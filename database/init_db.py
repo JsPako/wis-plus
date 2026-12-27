@@ -14,7 +14,7 @@ SCHEMA_PATH = Path(__file__).parent / "schema.sql"
 
 def ensure_db(db_path: Path = DB_PATH) -> None:
     """Create the database file with the schema if it is not there yet."""
-    if db_path.exists():
+    if db_path.exists() and db_path.stat().st_size > 0:
         return
 
     schema = SCHEMA_PATH.read_text(encoding="utf-8")
