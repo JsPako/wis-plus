@@ -62,14 +62,17 @@ class ComparePageTests(unittest.TestCase):
         self.assertEqual(result["text_source"], "native")
         self.assertEqual(result["text"], "native line")
 
-    def test_text_is_joined_in_reading_order(self):
+    def test_text_is_joined_in_extractor_order(self):
+        # compare keeps the order each extractor returns and never re-sorts
+        # by bbox: on a page with rotated content the mapped-back boxes no
+        # longer sort into reading order, so the extractor's order wins.
         ocr = [
             _anchor("second line", kind="ocr", y0=300.0, y1=320.0, index=1),
             _anchor("first line", kind="ocr", y0=200.0, y1=220.0, index=2),
             _anchor("left line", kind="ocr", y0=200.0, y1=220.0, x0=400.0, x1=500.0, index=3),
         ]
         result = compare.compare_page(1, native_anchors=[], ocr_anchors=ocr, page_height=PAGE_HEIGHT)
-        self.assertEqual(result["text"], "first line\nleft line\nsecond line")
+        self.assertEqual(result["text"], "second line\nfirst line\nleft line")
 
     def test_agreeing_readings_are_not_flagged(self):
         native = [_anchor("Torque 12 Nm, P/N ABC-1234", kind="native")]

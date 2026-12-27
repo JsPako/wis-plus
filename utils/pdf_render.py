@@ -3,6 +3,11 @@
 Thin wrapper: build the pdftoppm command line for the requested pages,
 run it, and return the generated PNG paths sorted by page number.
 
+max_long_side caps the longest rendered edge in pixels: a page that would
+render longer than the cap at the requested dpi gets just that page's dpi
+lowered (see effective_dpi), so huge full-page scans stay inside PIL's
+decompression limits. Pages already under the cap render at the requested dpi.
+
 Requires pdftoppm to be on PATH (poppler-utils).
 """
 
@@ -15,6 +20,9 @@ from pathlib import Path
 from typing import Optional, Sequence
 
 DEFAULT_DPI = 300
+
+# Rendered long edge, in pixels, that ingest_ocr caps huge scans at.
+DEFAULT_MAX_LONG_SIDE = 4000
 
 
 def _contiguous_ranges(pages: Sequence[int]) -> list[tuple[int, int]]:
@@ -30,11 +38,28 @@ def _contiguous_ranges(pages: Sequence[int]) -> list[tuple[int, int]]:
     return ranges
 
 
+def effective_dpi(long_side_pt: float, dpi: int, max_long_side: Optional[int]) -> int:
+    """The dpi that keeps a page's long edge under a pixel cap.
+
+    long_side_pt is the page's long edge in PDF points (rotation applied).
+    If the page at the requested dpi would render its long edge longer than
+    max_long_side pixels, a floored dpi is returned that keeps the long edge
+    at or under the cap; otherwise the requested dpi is returned. A falsy
+    max_long_side disables the cap.
+    """
+    if not max_long_side or long_side_pt <= 0:
+        return dpi
+    if long_side_pt * dpi <= 72 * max_long_side:
+        return dpi
+    return int(max_long_side * 72 // long_side_pt)
+
+
 def render_pages(
     pdf_path: Path | str,
     out_dir: Path | str,
     pages: Optional[Sequence[int]] = None,
     dpi: int = DEFAULT_DPI,
+    max_long_side: Optional[int] = None,
 ) -> list[Path]:
     """Render pages of a PDF into PNGs in out_dir.
 
@@ -43,6 +68,8 @@ def render_pages(
     pages: 1-based page numbers to render. None renders every page,
     an empty list returns [] without running pdftoppm.
     dpi: resolution in dots per inch.
+    max_long_side: optional cap on the longest rendered edge in pixels;
+    only pages that would exceed the cap at dpi get a lower dpi.
 
     Returns only the PNGs produced by this call, sorted by page number,
     named <pdf-stem>-<page>.png (pdftoppm zero-pads the page number
@@ -60,16 +87,35 @@ def render_pages(
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    if pages is None:
-        ranges = [(1, -1)]  # -1 means "to end"
+    if max_long_side:
+        # Measure each page's long edge (rotation applied) so oversized pages
+        # render at a lower dpi; other pages stay at the requested dpi.
+        import pdfplumber
+
+        with pdfplumber.open(pdf_path) as pdf:
+            long_sides = [max(p.width or 0, p.height or 0) for p in pdf.pages]
+        by_dpi: dict[int, list[int]] = {}
+        for page_no in pages if pages is not None else range(1, len(long_sides) + 1):
+            if page_no < 1:
+                raise ValueError(f"Page numbers are 1-based, got {page_no}")
+            if 1 <= page_no <= len(long_sides):
+                eff = effective_dpi(long_sides[page_no - 1], dpi, max_long_side)
+            else:
+                eff = dpi  # let pdftoppm's own error surface
+            by_dpi.setdefault(eff, []).append(page_no)
+        ranges = []
+        for eff in sorted(by_dpi):
+            ranges += [(eff, first, last) for first, last in _contiguous_ranges(by_dpi[eff])]
+    elif pages is None:
+        ranges = [(dpi, 1, -1)]  # -1 means "to end"
     else:
-        ranges = _contiguous_ranges(pages)
+        ranges = [(dpi, first, last) for first, last in _contiguous_ranges(pages)]
 
     with tempfile.TemporaryDirectory(dir=out_dir) as staging:
         staging_dir = Path(staging)
         prefix = staging_dir / pdf_path.stem
-        for first, last in ranges:
-            cmd = ["pdftoppm", "-png", "-r", str(dpi), "-f", str(first), "-l", str(last)]
+        for eff, first, last in ranges:
+            cmd = ["pdftoppm", "-png", "-r", str(eff), "-f", str(first), "-l", str(last)]
             cmd += [str(pdf_path), str(prefix)]
             result = subprocess.run(cmd, capture_output=True, text=True)
             if result.returncode != 0:

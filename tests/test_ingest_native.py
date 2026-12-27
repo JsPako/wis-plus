@@ -16,6 +16,10 @@ def _build_pdf(page_specs: list[dict]) -> bytes:
         mediabox: [x0, y0, x1, y1], default [0 0 200 200]
         rotate:   0, 90, 180 or 270, default 0
         cropbox:  [x0, y0, x1, y1] in raw PDF space, default none
+        content_rotate: 0, 90, 180 or 270, default 0; rotates the drawn
+        content CCW about the page centre (cm matrix in the content stream),
+        simulating scan content placed sideways or upside down in an upright
+        page
 
     Object numbering is fixed: 1 catalog, 2 pages tree, then page objects
     (3..2+n_pages), then content streams, then the Helvetica font object.
@@ -43,6 +47,9 @@ def _build_pdf(page_specs: list[dict]) -> bytes:
         ops = b" ".join(
             b"BT /F1 24 Tf %d %d Td (%s) Tj ET" % (x, y, text.encode()) for text, x, y in spec.get("lines", [])
         )
+        rot = spec.get("content_rotate", 0)
+        if rot:
+            ops = _rotation_matrix(spec.get("mediabox", [0, 0, 200, 200]), rot) + b"\n" + ops + b"\nQ"
         objs.append(b"<< /Length %d >>\nstream\n%b\nendstream" % (len(ops), ops))
     objs.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
 
@@ -60,6 +67,18 @@ def _build_pdf(page_specs: list[dict]) -> bytes:
         xref_pos,
     )
     return bytes(out)
+
+
+def _rotation_matrix(mediabox: list[int], degrees: int) -> bytes:
+    """PDF cm operator rotating content CCW about the page centre."""
+    import math
+
+    x0, y0, x1, y1 = mediabox
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    cos, sin = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    e = cx - cx * cos + cy * sin
+    f = cy - cx * sin - cy * cos
+    return b"q %.6f %.6f %.6f %.6f %.6f %.6f cm" % (cos, sin, -sin, cos, e, f)
 
 
 class _NativeTestBase(unittest.TestCase):

@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from utils import pdf_render
+from test_ingest_native import _build_pdf as _build_pdf_from_specs
 
 
 def _build_pdf(n_pages: int) -> bytes:
@@ -86,6 +87,30 @@ class TestPdfRender(unittest.TestCase):
         high = pdf_render.render_pages(self.pdf, self.tmp / "high", pages=[1], dpi=144)[0]
         self.assertEqual(_png_size(low), (200, 200))
         self.assertEqual(_png_size(high), (400, 400))
+
+    def test_max_long_side_cap_lowers_dpi_for_oversized_page(self):
+        # A 4000x6000pt page renders 16667x25000 px at 300 dpi, far over
+        # PIL's decompression limit. With the cap, only this page's dpi
+        # drops and its long edge lands at the cap.
+        pdf = self.tmp / "big.pdf"
+        pdf.write_bytes(_build_pdf_from_specs([{"lines": [], "mediabox": [0, 0, 4000, 6000]}]))
+        png = pdf_render.render_pages(
+            pdf, self.tmp / "out", pages=[1], dpi=300,
+            max_long_side=pdf_render.DEFAULT_MAX_LONG_SIDE,
+        )[0]
+        width, height = _png_size(png)
+        self.assertLessEqual(max(width, height), 4000)
+        # 6000pt long edge at the floored cap dpi (~48) is ~4000 px.
+        self.assertGreaterEqual(max(width, height), 3900)
+
+    def test_cap_leaves_normal_pages_at_requested_dpi(self):
+        png = pdf_render.render_pages(
+            self.pdf, self.tmp / "out", pages=[1], dpi=300,
+            max_long_side=pdf_render.DEFAULT_MAX_LONG_SIDE,
+        )[0]
+        width, height = _png_size(png)
+        # A 200x200pt page at 300 dpi is ~833 px, well under the cap.
+        self.assertLessEqual(max(width, height), 900)
 
     def test_bracket_in_stem_pages_all(self):
         # Brackets in the PDF name must not be treated as glob magic.

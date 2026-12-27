@@ -108,13 +108,15 @@ def _validate_page(page_number: Any, page_height: Any) -> None:
         raise ValueError(f"page_height must be a positive number, got {page_height!r}")
 
 
-def _reading_order(anchors: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
-    """Anchors in reading order: top to bottom, then left to right."""
-    return sorted(anchors, key=lambda a: (a["bbox"][1], a["bbox"][0]))
-
-
 def _join_texts(anchors: Sequence[Mapping[str, Any]]) -> str:
-    return "\n".join(a["text"] for a in _reading_order(anchors) if a["text"])
+    """Join non-empty anchor texts in the order the extractor returned.
+
+    Each extractor returns reading order of the upright page, and that
+    order is kept as-is: boxes are never re-sorted here, because on a
+    page whose content is rotated inside the PDF the mapped-back boxes
+    no longer sort into reading order, and the extractor's order wins.
+    """
+    return "\n".join(a["text"] for a in anchors if a["text"])
 
 
 def _in_body_band(anchor: Mapping[str, Any], page_height: float) -> bool:
