@@ -11,7 +11,9 @@ Every commit follows this standardised format:
     vX.Y.Z: what was added
     one short line saying what the commit does
 
-Version numbers follow semver: patch for fixes, minor for additions, major for breaking changes.
+## Versions
+
+Version numbers follow semver: `vX` is a release of the software, `vX.Y` is a new feature, and `vX.Y.Z` is an update or fix.
 
 ## Reporting issues
 
