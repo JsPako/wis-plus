@@ -1,0 +1,9 @@
+{
+  "nm_min": 1.0,
+  "nm_max": 500.0,
+  "ftlb_min": 0.7,
+  "ftlb_max": 370.0,
+  "angle_deg_min": 0.0,
+  "angle_deg_max": 720.0,
+  "max_stages": 6
+}
