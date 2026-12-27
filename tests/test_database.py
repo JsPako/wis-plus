@@ -190,6 +190,63 @@ class TestDatabase(unittest.TestCase):
         self.assertEqual(hits("gearbox"), set())
         self.assertEqual(hits("crankshaft"), {p1})
 
+    def test_fts_covers_native_text(self):
+        doc = self._doc()
+        with connection.transaction(self.db) as conn:
+            conn.execute(
+                "INSERT INTO pages (document_id, page_number, text, text_source, native_text) "
+                "VALUES (?, 1, 'alternator removal', 'native', 'Lambdasonde Diagnose')",
+                (doc,),
+            )
+            conn.execute(
+                "INSERT INTO pages (document_id, page_number, text, text_source, native_text) "
+                "VALUES (?, 2, 'gearbox oil change', 'ocr', NULL)",
+                (doc,),
+            )
+        rows = connection.fetch_all("SELECT id FROM pages ORDER BY page_number", db_path=self.db)
+        p1, p2 = rows[0]["id"], rows[1]["id"]
+
+        def hits(term):
+            return [
+                row[0]
+                for row in connection.fetch_all(
+                    "SELECT rowid FROM pages_fts WHERE pages_fts MATCH ?", (term,), db_path=self.db
+                )
+            ]
+
+        # A term that lives only in native_text finds that page, exactly once
+        self.assertEqual(hits("Lambdasonde"), [p1])
+        # The main-text term still works next to it
+        self.assertEqual(hits("alternator"), [p1])
+        self.assertEqual(hits("gearbox"), [p2])
+
+        # Replace: the old text and native_text must both leave the index
+        with connection.transaction(self.db) as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO pages (document_id, page_number, text, text_source, native_text) "
+                "VALUES (?, 1, 'crankshaft removal', 'native', 'Kurbelwelle')",
+                (doc,),
+            )
+        self.assertEqual(hits("alternator"), [])
+        self.assertEqual(hits("Lambdasonde"), [])
+        # REPLACE assigns the row a new rowid, so re-read it
+        p1 = connection.fetch_one("SELECT id FROM pages WHERE document_id = ?", (doc,), db_path=self.db)["id"]
+        self.assertEqual(hits("Kurbelwelle"), [p1])
+
+        # Delete, including the page whose native_text was NULL: the row must
+        # leave the index or integrity-check raises
+        with connection.transaction(self.db) as conn:
+            conn.execute("DELETE FROM pages WHERE id = ?", (p1,))
+            conn.execute("DELETE FROM pages WHERE id = ?", (p2,))
+        self.assertEqual(hits("crankshaft"), [])
+        self.assertEqual(hits("Kurbelwelle"), [])
+        self.assertEqual(hits("gearbox"), [])
+        conn = connection.connect(self.db)
+        try:
+            conn.execute("INSERT INTO pages_fts(pages_fts) VALUES('integrity-check')")
+        finally:
+            conn.close()
+
     # --- entries ---
 
     def test_insert_amend_delete(self):

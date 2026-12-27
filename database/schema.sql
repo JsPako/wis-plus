@@ -8,7 +8,8 @@
 -- Tables:
 --   documents      one row per ingested source file
 --   pages          one row per document page: main text, text source, flags
---   pages_fts      FTS5 index over pages.text, kept in step by triggers
+--   pages_fts      FTS5 index over pages.text and pages.native_text,
+--                  kept in step by triggers
 --   entries        one row per documented procedure
 --   entry_sources  other documents and page ranges that hold the same procedure
 --   torque_stages  per-component torque and angle stages for an entry
@@ -56,25 +57,33 @@ CREATE TABLE IF NOT EXISTS pages (
     UNIQUE (document_id, page_number)
 );
 
--- FTS5 index over page text. External-content table mirroring pages.id;
+-- FTS5 index over the page text: both the main text and, for flagged
+-- pages, the native extraction. External-content table mirroring pages.id;
 -- the triggers below keep it in step on insert, update and delete.
+-- native_text is nullable, indexed as '' when absent so the delete and
+-- integrity paths always match the stored value.
 CREATE VIRTUAL TABLE IF NOT EXISTS pages_fts USING fts5(
     text,
+    native_text,
     content='pages',
     content_rowid='id'
 );
 
 CREATE TRIGGER IF NOT EXISTS pages_fts_insert AFTER INSERT ON pages BEGIN
-    INSERT INTO pages_fts(rowid, text) VALUES (new.id, new.text);
+    INSERT INTO pages_fts(rowid, text, native_text)
+    VALUES (new.id, new.text, COALESCE(new.native_text, ''));
 END;
 
 CREATE TRIGGER IF NOT EXISTS pages_fts_update AFTER UPDATE ON pages BEGIN
-    INSERT INTO pages_fts(pages_fts, rowid, text) VALUES ('delete', old.id, old.text);
-    INSERT INTO pages_fts(rowid, text) VALUES (new.id, new.text);
+    INSERT INTO pages_fts(pages_fts, rowid, text, native_text)
+    VALUES ('delete', old.id, old.text, COALESCE(old.native_text, ''));
+    INSERT INTO pages_fts(rowid, text, native_text)
+    VALUES (new.id, new.text, COALESCE(new.native_text, ''));
 END;
 
 CREATE TRIGGER IF NOT EXISTS pages_fts_delete AFTER DELETE ON pages BEGIN
-    INSERT INTO pages_fts(pages_fts, rowid, text) VALUES ('delete', old.id, old.text);
+    INSERT INTO pages_fts(pages_fts, rowid, text, native_text)
+    VALUES ('delete', old.id, old.text, COALESCE(old.native_text, ''));
 END;
 
 CREATE TABLE IF NOT EXISTS entries (
