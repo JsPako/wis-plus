@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Optional, Sequence
 
@@ -42,9 +43,10 @@ def render_pages(
     pages: 1-based page numbers to render. None renders every page.
     dpi: resolution in dots per inch.
 
-    Returns the generated PNG paths sorted by page number, named
-    <pdf-stem>-<page>.png (pdftoppm zero-pads the page number based
-    on the page count of the PDF).
+    Returns only the PNGs produced by this call, sorted by page number,
+    named <pdf-stem>-<page>.png (pdftoppm zero-pads the page number
+    based on the page count of the PDF). Other files in out_dir are
+    left untouched.
     """
     pdf_path = Path(pdf_path)
     if not pdf_path.is_file():
@@ -60,12 +62,31 @@ def render_pages(
     else:
         ranges = _contiguous_ranges(pages)
 
-    for first, last in ranges:
-        cmd = ["pdftoppm", "-png", "-r", str(dpi), "-f", str(first), "-l", str(last)]
-        cmd += [str(pdf_path), str(out_dir / pdf_path.stem)]
-        result = subprocess.run(cmd, capture_output=True, text=True)
-        if result.returncode != 0:
-            raise RuntimeError(f"pdftoppm failed: {result.stderr.strip()}")
+    with tempfile.TemporaryDirectory(dir=out_dir) as staging:
+        staging_dir = Path(staging)
+        prefix = staging_dir / pdf_path.stem
+        for first, last in ranges:
+            cmd = ["pdftoppm", "-png", "-r", str(dpi), "-f", str(first), "-l", str(last)]
+            cmd += [str(pdf_path), str(prefix)]
+            result = subprocess.run(cmd, capture_output=True, text=True)
+            if result.returncode != 0:
+                raise RuntimeError(f"pdftoppm failed: {result.stderr.strip()}")
 
-    pngs = list(out_dir.glob(f"{pdf_path.stem}-*.png"))
-    return sorted(pngs, key=lambda p: int(p.stem.rsplit("-", 1)[1]))
+        pngs = _produced_pngs(staging_dir, pdf_path.stem)
+        if not pngs:
+            raise RuntimeError(f"pdftoppm produced no files for {pdf_path}")
+        for png in pngs:
+            shutil.move(str(png), out_dir / png.name)
+
+    return [out_dir / png.name for png in pngs]
+
+
+def _produced_pngs(staging_dir: Path, stem: str) -> list[Path]:
+    """PNGs pdftoppm just wrote into staging_dir, sorted by page number.
+
+    Files are listed from the staging directory, not globbed by name, so
+    glob characters in the PDF stem cannot corrupt the match.
+    """
+    pngs = [p for p in staging_dir.iterdir() if p.suffix == ".png"]
+    # pdftoppm names files <stem>-<page>.png, page possibly zero-padded.
+    return sorted(pngs, key=lambda p: int(p.name[len(stem) + 1 : -len(".png")]))

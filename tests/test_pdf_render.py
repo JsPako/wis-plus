@@ -87,6 +87,38 @@ class TestPdfRender(unittest.TestCase):
         self.assertEqual(_png_size(low), (200, 200))
         self.assertEqual(_png_size(high), (400, 400))
 
+    def test_bracket_in_stem_pages_all(self):
+        # Brackets in the PDF name must not be treated as glob magic.
+        pdf = self.tmp / "manual [W201].pdf"
+        pdf.write_bytes(_build_pdf(3))
+        pngs = pdf_render.render_pages(pdf, self.tmp / "out")
+        self.assertEqual(
+            [p.name for p in pngs],
+            ["manual [W201]-1.png", "manual [W201]-2.png", "manual [W201]-3.png"],
+        )
+
+    def test_bracket_in_stem_selected_pages(self):
+        pdf = self.tmp / "manual [W201].pdf"
+        pdf.write_bytes(_build_pdf(3))
+        pngs = pdf_render.render_pages(pdf, self.tmp / "out", pages=[1, 3], dpi=72)
+        self.assertEqual([p.name for p in pngs], ["manual [W201]-1.png", "manual [W201]-3.png"])
+
+    def test_stale_pngs_from_earlier_renders_excluded(self):
+        # A full render leaves doc-1..3.png in out; a pages=[2] render must
+        # return only doc-2.png, not every matching file in out_dir.
+        pdf_render.render_pages(self.pdf, self.tmp / "out")
+        pngs = pdf_render.render_pages(self.pdf, self.tmp / "out", pages=[2], dpi=72)
+        self.assertEqual([p.name for p in pngs], ["doc-2.png"])
+
+    def test_other_pdf_with_shared_prefix_excluded(self):
+        # "doc-appendix.pdf" renders to doc-appendix-1.png, which matches the
+        # old glob pattern "doc-*.png" and used to leak into the result.
+        appendix = self.tmp / "doc-appendix.pdf"
+        appendix.write_bytes(_build_pdf(2))
+        pdf_render.render_pages(appendix, self.tmp / "out", dpi=72)
+        pngs = pdf_render.render_pages(self.pdf, self.tmp / "out", pages=[1], dpi=72)
+        self.assertEqual([p.name for p in pngs], ["doc-1.png"])
+
     def test_missing_pdf_raises(self):
         with self.assertRaises(FileNotFoundError):
             pdf_render.render_pages(self.tmp / "nope.pdf", self.tmp / "out")
