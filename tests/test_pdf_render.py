@@ -97,6 +97,7 @@ class TestPdfRender(unittest.TestCase):
         png = pdf_render.render_pages(
             pdf, self.tmp / "out", pages=[1], dpi=300,
             max_long_side=pdf_render.DEFAULT_MAX_LONG_SIDE,
+            long_sides={1: 6000.0},
         )[0]
         width, height = _png_size(png)
         self.assertLessEqual(max(width, height), 4000)
@@ -107,10 +108,20 @@ class TestPdfRender(unittest.TestCase):
         png = pdf_render.render_pages(
             self.pdf, self.tmp / "out", pages=[1], dpi=300,
             max_long_side=pdf_render.DEFAULT_MAX_LONG_SIDE,
+            long_sides={1: 200.0},
         )[0]
         width, height = _png_size(png)
         # A 200x200pt page at 300 dpi is ~833 px, well under the cap.
         self.assertLessEqual(max(width, height), 900)
+
+    def test_cap_without_long_sides_raises(self):
+        # The cap needs the caller's page sizes; measuring is the
+        # caller's job, once on its main thread.
+        with self.assertRaises(ValueError):
+            pdf_render.render_pages(
+                self.pdf, self.tmp / "out", pages=[1], dpi=300,
+                max_long_side=pdf_render.DEFAULT_MAX_LONG_SIDE,
+            )
 
     def test_bracket_in_stem_pages_all(self):
         # Brackets in the PDF name must not be treated as glob magic.

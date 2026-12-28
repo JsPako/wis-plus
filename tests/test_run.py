@@ -147,6 +147,23 @@ class TestRun(unittest.TestCase):
         docs = self.query("SELECT count(*) FROM documents")[0][0]
         self.assertEqual(docs, 3)
 
+    # --- the batch size follows the CPU count ---
+
+    def test_batch_size_scales_with_cpu_count(self):
+        import os
+        from unittest import mock
+
+        from ingestion.run import _batch_pages
+
+        # Batch size is twice the worker count (count minus 2, at least 1),
+        # clamped to 10..44.
+        expected = {1: 10, 2: 10, 4: 10, 8: 12, 24: 44}
+        for cpus, want in expected.items():
+            with mock.patch.object(
+                os, "sched_getaffinity", return_value=set(range(cpus)), create=True
+            ):
+                self.assertEqual(_batch_pages(), want)
+
 
 if __name__ == "__main__":
     unittest.main()

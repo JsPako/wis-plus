@@ -5,12 +5,12 @@ main() is the whole pipeline:
 - ensure_db() applies the schema to the --db file when it is missing.
 - find_documents() decides which PDFs are new or changed and never
   stops on a bad file; its messages are collected in a list.
-- Each document is read 10 pages at a time with both extractors:
-  ingest_native and ingest_ocr see the same page batch, the batch's
-  anchors are released before the next batch is read, and compare_page()
-  gates every page (pages with no text are compared too, so their rows
-  are stored like any other). save_document() then writes the document
-  once, in one transaction.
+- Each document is read in batches sized by _batch_pages(), with both
+  extractors: ingest_native and ingest_ocr see the same page batch, the
+  batch's anchors are released before the next batch is read, and
+  compare_page() gates every page (pages with no text are compared too,
+  so their rows are stored like any other). save_document() then writes
+  the document once, in one transaction.
 - One failed file never stops the run: it joins a failure list and the
   walk carries on.
 
@@ -38,9 +38,17 @@ from ingestion import anchors, compare, ingest_native, ingest_ocr
 from ingestion.load import Document, find_documents
 from ingestion.store import save_document
 
-# How many pages both extractors read at once. The batch's anchors are
-# released before the next batch, so memory stays flat on big PDFs.
-BATCH_PAGES = 10
+# How many pages both extractors read at once: twice the OCR worker
+# count, clamped to 10..44. Big batches mean fewer re-parses of each
+# PDF (pdfplumber parsing dominates), and the batch's anchors are
+# released before the next batch, so memory stays bounded.
+MAX_BATCH_PAGES = 44
+MIN_BATCH_PAGES = 10
+
+
+def _batch_pages() -> int:
+    """Pages per batch: twice the worker count, clamped to 10..44."""
+    return max(MIN_BATCH_PAGES, min(MAX_BATCH_PAGES, 2 * ingest_ocr.default_workers()))
 
 
 def _page_heights(pdf_path: Path) -> list[float]:
@@ -88,15 +96,16 @@ def _compare_batch(
 def ingest_document(doc: Document, db_path: Path, lang: str) -> list[dict[str, Any]]:
     """Ingest one document: compare every page, then store it once.
 
-    Reads 10 pages at a time with both extractors, using
+    Reads _batch_pages() pages at a time with both extractors, using
     doc.rel_path.as_posix() as the doc_id. Returns the page rows that
     were saved, in page order.
     """
     doc_id = doc.rel_path.as_posix()
     heights = _page_heights(doc.path)
+    batch_size = _batch_pages()
     pages: list[dict[str, Any]] = []
-    for start in range(1, doc.page_count + 1, BATCH_PAGES):
-        batch = list(range(start, min(start + BATCH_PAGES, doc.page_count + 1)))
+    for start in range(1, doc.page_count + 1, batch_size):
+        batch = list(range(start, min(start + batch_size, doc.page_count + 1)))
         pages.extend(_compare_batch(doc, doc_id, batch, heights, lang))
         del batch
     save_document(doc, pages, db_path)

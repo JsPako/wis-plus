@@ -29,8 +29,9 @@ so requesting a missing pack (e.g. deu) fails loudly instead of quietly
 misreading German documents.
 
 Extraction is parallel by default: the selected pages are split into
-contiguous chunks, one per worker thread (default os.cpu_count() - 2,
-at least 1), and each worker renders and OCRs its chunk independently.
+contiguous chunks, one per worker thread (default: the CPUs available
+to this process minus 2, at least 1, see default_workers()), and each
+worker renders and OCRs its chunk independently.
 OMP_THREAD_LIMIT is pinned to 1 at import time so each tesseract child
 uses a single OpenMP thread and the workers spread across cores instead
 of oversubscribing them. Output order is unchanged: anchors come back
@@ -44,7 +45,7 @@ import os
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Optional, Sequence
+from typing import Any, Mapping, Optional, Sequence
 
 import pdfplumber
 import pytesseract
@@ -82,7 +83,7 @@ def extract_anchors(
     lang: tesseract language string, "+"-joined (eng, deu, eng+deu),
     defaulting to eng. Missing language packs raise RuntimeError.
     Out-of-range page numbers raise ValueError.
-    workers: page-processing threads; None means max(1, cpu_count - 2).
+    workers: page-processing threads; None means default_workers().
     Output does not depend on this: anchors are always ordered by page
     then line.
 
@@ -104,9 +105,9 @@ def extract_anchors(
         if not selected:
             return []
 
-        # Touch every pdfplumber page object up front, on the main thread:
-        # lazy page parsing goes through shared caches that are not
-        # thread-safe, and workers only ever see plain values.
+        # Parse every page's geometry once, on the main thread: pdfplumber
+        # parsing is pure Python and serializes on the GIL, so worker
+        # threads must never do it; they only see the plain values below.
         meta: dict[int, tuple[float, float, int, Any]] = {}
         for page_no in selected:
             page = pdf.pages[page_no - 1]
@@ -117,15 +118,13 @@ def extract_anchors(
                 anchors.recorded_cropbox(page),
             )
 
-    # Page long edges for the render dpi cap, computed once here. Passing
-    # them to render_pages keeps worker threads out of pdfplumber: parsing
-    # is pure Python, so concurrent parses would serialize on the GIL and
-    # dominate the run for large scanned PDFs.
-    long_sides = [0.0] * n_pages
-    for page_no, (page_width, page_height, _rotation, _cropbox) in meta.items():
-        long_sides[page_no - 1] = max(page_width, page_height)
+    # Long edge per selected page, for the render dpi cap.
+    long_sides: dict[int, float] = {
+        page_no: max(page_width, page_height)
+        for page_no, (page_width, page_height, _rotation, _cropbox) in meta.items()
+    }
 
-    chunks = _chunks(selected, workers if workers is not None else _default_workers())
+    chunks = _chunks(selected, workers if workers is not None else default_workers())
     if len(chunks) == 1:
         return _extract_chunk(pdf_path, chunks[0], doc_id, dpi, lang, meta, long_sides)
 
@@ -140,9 +139,18 @@ def extract_anchors(
     return out
 
 
-def _default_workers() -> int:
-    """Default worker count: cpu_count - 2, at least 1."""
-    return max(1, (os.cpu_count() or 1) - 2)
+def default_workers() -> int:
+    """Default worker count: CPUs available to this process minus 2, at least 1.
+
+    The count is the CPU affinity mask where the platform has one (so
+    taskset and cgroup limits are respected), falling back to
+    os.cpu_count().
+    """
+    try:
+        cpus = len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        cpus = os.cpu_count() or 1
+    return max(1, cpus - 2)
 
 
 def _chunks(items: Sequence[int], n: int) -> list[list[int]]:
@@ -161,12 +169,11 @@ def _extract_chunk(
     dpi: int,
     lang: str,
     meta: dict[int, tuple[float, float, int, Any]],
-    long_sides: Sequence[float],
+    long_sides: Mapping[int, float],
 ) -> list[dict[str, Any]]:
     """Render and OCR a contiguous page chunk, returning anchors in page
-    order. Rendering is one batched pdftoppm call per chunk, and the page
-    sizes come from the caller's long_sides, so no worker re-parses the
-    PDF with pdfplumber.
+    order. Rendering is one batched pdftoppm call per chunk; page sizes
+    come from the caller's long_sides, so no worker parses the PDF.
     """
     out: list[dict[str, Any]] = []
     with tempfile.TemporaryDirectory() as tmp:

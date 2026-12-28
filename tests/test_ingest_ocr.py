@@ -114,9 +114,19 @@ class TestExtractAnchorsOCR(unittest.TestCase):
     def test_default_workers_formula_and_chunking(self):
         import os
 
-        self.assertEqual(
-            ingest_ocr._default_workers(), max(1, (os.cpu_count() or 1) - 2)
-        )
+        # The worker count follows the CPUs available to the process, read
+        # from the affinity mask where the platform has one: count minus 2,
+        # at least 1.
+        for cpus in (1, 2, 4, 8, 24):
+            with mock.patch.object(
+                os, "sched_getaffinity", return_value=set(range(cpus)), create=True
+            ):
+                self.assertEqual(ingest_ocr.default_workers(), max(1, cpus - 2))
+        # Without an affinity mask, os.cpu_count() is the fallback.
+        with mock.patch.object(os, "sched_getaffinity", side_effect=AttributeError):
+            self.assertEqual(
+                ingest_ocr.default_workers(), max(1, (os.cpu_count() or 1) - 2)
+            )
         self.assertEqual(os.environ.get("OMP_THREAD_LIMIT"), "1")
         # Chunks keep order and cover every page exactly once.
         chunks = ingest_ocr._chunks(list(range(1, 11)), 3)
@@ -127,9 +137,9 @@ class TestExtractAnchorsOCR(unittest.TestCase):
         self.assertEqual(ingest_ocr._chunks([], 4), [])
 
     def test_render_pages_long_sides_hint_skips_pdfplumber(self):
-        # Worker threads must not re-parse the source PDF: passing precomputed
-        # page long edges to render_pages produces the same PNGs and never
-        # opens the file through pdfplumber.
+        # Worker threads must not re-parse the source PDF: render_pages
+        # takes precomputed page long edges keyed by 1-based page number
+        # and never opens the file through pdfplumber when they are given.
         from utils import pdf_render
 
         pdf = self.write_pdf(
@@ -140,15 +150,14 @@ class TestExtractAnchorsOCR(unittest.TestCase):
             hinted = pdf_render.render_pages(
                 pdf, out_hinted, pages=[1, 2], dpi=200,
                 max_long_side=pdf_render.DEFAULT_MAX_LONG_SIDE,
-                long_sides=[200.0, 200.0],
+                long_sides={1: 200.0, 2: 200.0},
             )
-        out_measured = self.tmp / "measured"
-        measured = pdf_render.render_pages(
-            pdf, out_measured, pages=[1, 2], dpi=200,
-            max_long_side=pdf_render.DEFAULT_MAX_LONG_SIDE,
-        )
-        self.assertEqual([p.name for p in hinted], [p.name for p in measured])
-        for a, b in zip(hinted, measured):
+        # The pages are well under the cap, so the PNGs match an uncapped
+        # render byte for byte.
+        out_plain = self.tmp / "plain"
+        plain = pdf_render.render_pages(pdf, out_plain, pages=[1, 2], dpi=200)
+        self.assertEqual([p.name for p in hinted], [p.name for p in plain])
+        for a, b in zip(hinted, plain):
             self.assertEqual(a.read_bytes(), b.read_bytes())
 
     def test_empty_page_list_returns_empty_list(self):

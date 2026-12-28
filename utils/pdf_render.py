@@ -6,7 +6,9 @@ run it, and return the generated PNG paths sorted by page number.
 max_long_side caps the longest rendered edge in pixels: a page that would
 render longer than the cap at the requested dpi gets just that page's dpi
 lowered (see effective_dpi), so huge full-page scans stay inside PIL's
-decompression limits. Pages already under the cap render at the requested dpi.
+decompression limits. Pages already under the cap render at the requested
+dpi. The cap needs long_sides, a mapping of 1-based page number to the
+page's long edge in points; see render_pages for why the caller supplies it.
 
 Requires pdftoppm to be on PATH (poppler-utils).
 """
@@ -17,7 +19,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import Mapping, Optional, Sequence
 
 DEFAULT_DPI = 300
 
@@ -60,7 +62,7 @@ def render_pages(
     pages: Optional[Sequence[int]] = None,
     dpi: int = DEFAULT_DPI,
     max_long_side: Optional[int] = None,
-    long_sides: Optional[Sequence[float]] = None,
+    long_sides: Optional[Mapping[int, float]] = None,
 ) -> list[Path]:
     """Render pages of a PDF into PNGs in out_dir.
 
@@ -70,11 +72,13 @@ def render_pages(
     an empty list returns [] without running pdftoppm.
     dpi: resolution in dots per inch.
     max_long_side: optional cap on the longest rendered edge in pixels;
-    only pages that would exceed the cap at dpi get a lower dpi.
-    long_sides: optional precomputed page sizes; long_sides[i] is the long
-    edge in points (rotation applied) of page i + 1. Supplying it skips
-    opening the PDF to measure page sizes, so callers that already parsed
-    the document do not pay for a second full parse.
+    only pages that would exceed the cap at dpi get a lower dpi. Raises
+    ValueError if it is set without long_sides.
+    long_sides: mapping of 1-based page number to that page's long edge in
+    points (rotation applied), required when max_long_side is set. A page
+    absent from the mapping renders at the requested dpi. The caller parses
+    the page sizes once on its main thread: pdfplumber parsing is pure
+    Python and serializes on the GIL, so worker threads must never do it.
 
     Returns only the PNGs produced by this call, sorted by page number,
     named <pdf-stem>-<page>.png (pdftoppm zero-pads the page number
@@ -94,20 +98,12 @@ def render_pages(
 
     if max_long_side:
         if long_sides is None:
-            # Measure each page's long edge (rotation applied) so oversized
-            # pages render at a lower dpi; other pages stay at the dpi.
-            import pdfplumber
-
-            with pdfplumber.open(pdf_path) as pdf:
-                long_sides = [max(p.width or 0, p.height or 0) for p in pdf.pages]
+            raise ValueError("long_sides is required when max_long_side is set")
         by_dpi: dict[int, list[int]] = {}
-        for page_no in pages if pages is not None else range(1, len(long_sides) + 1):
+        for page_no in pages if pages is not None else sorted(long_sides):
             if page_no < 1:
                 raise ValueError(f"Page numbers are 1-based, got {page_no}")
-            if 1 <= page_no <= len(long_sides):
-                eff = effective_dpi(long_sides[page_no - 1], dpi, max_long_side)
-            else:
-                eff = dpi  # let pdftoppm's own error surface
+            eff = effective_dpi(long_sides.get(page_no, 0.0), dpi, max_long_side)
             by_dpi.setdefault(eff, []).append(page_no)
         ranges = []
         for eff in sorted(by_dpi):
