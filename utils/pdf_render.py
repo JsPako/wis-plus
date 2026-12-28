@@ -60,6 +60,7 @@ def render_pages(
     pages: Optional[Sequence[int]] = None,
     dpi: int = DEFAULT_DPI,
     max_long_side: Optional[int] = None,
+    long_sides: Optional[Sequence[float]] = None,
 ) -> list[Path]:
     """Render pages of a PDF into PNGs in out_dir.
 
@@ -70,6 +71,10 @@ def render_pages(
     dpi: resolution in dots per inch.
     max_long_side: optional cap on the longest rendered edge in pixels;
     only pages that would exceed the cap at dpi get a lower dpi.
+    long_sides: optional precomputed page sizes; long_sides[i] is the long
+    edge in points (rotation applied) of page i + 1. Supplying it skips
+    opening the PDF to measure page sizes, so callers that already parsed
+    the document do not pay for a second full parse.
 
     Returns only the PNGs produced by this call, sorted by page number,
     named <pdf-stem>-<page>.png (pdftoppm zero-pads the page number
@@ -88,12 +93,13 @@ def render_pages(
     out_dir.mkdir(parents=True, exist_ok=True)
 
     if max_long_side:
-        # Measure each page's long edge (rotation applied) so oversized pages
-        # render at a lower dpi; other pages stay at the requested dpi.
-        import pdfplumber
+        if long_sides is None:
+            # Measure each page's long edge (rotation applied) so oversized
+            # pages render at a lower dpi; other pages stay at the dpi.
+            import pdfplumber
 
-        with pdfplumber.open(pdf_path) as pdf:
-            long_sides = [max(p.width or 0, p.height or 0) for p in pdf.pages]
+            with pdfplumber.open(pdf_path) as pdf:
+                long_sides = [max(p.width or 0, p.height or 0) for p in pdf.pages]
         by_dpi: dict[int, list[int]] = {}
         for page_no in pages if pages is not None else range(1, len(long_sides) + 1):
             if page_no < 1:

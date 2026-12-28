@@ -93,6 +93,64 @@ class TestExtractAnchorsOCR(unittest.TestCase):
         result = ingest_ocr.extract_anchors(pdf, "doc-1", pages=[2, 1], dpi=200)
         self.assertEqual([anchor["page"] for anchor in result], [1, 2])
 
+    def test_parallel_output_matches_serial(self):
+        # Six pages through workers=1 and workers=4 must give identical
+        # anchors, page order included.
+        specs = [{"lines": [("PAGE TEXT LINE", 20, 100), ("ANOTHER LINE", 20, 140)]} for _ in range(6)]
+        pdf = self.write_pdf(specs)
+        serial = ingest_ocr.extract_anchors(pdf, "doc-1", dpi=200, workers=1)
+        parallel = ingest_ocr.extract_anchors(pdf, "doc-1", dpi=200, workers=4)
+        self.assertEqual(parallel, serial)
+        self.assertGreaterEqual(len(serial), 6)
+        self.assertEqual(
+            [anchor["page"] for anchor in serial], sorted(anchor["page"] for anchor in serial)
+        )
+
+    def test_workers_exceeding_page_count(self):
+        pdf = self.write_pdf([{"lines": [("ONLY PAGE", 20, 100)]}] * 2)
+        result = ingest_ocr.extract_anchors(pdf, "doc-1", dpi=200, workers=8)
+        self.assertEqual({anchor["page"] for anchor in result}, {1, 2})
+
+    def test_default_workers_formula_and_chunking(self):
+        import os
+
+        self.assertEqual(
+            ingest_ocr._default_workers(), max(1, (os.cpu_count() or 1) - 2)
+        )
+        self.assertEqual(os.environ.get("OMP_THREAD_LIMIT"), "1")
+        # Chunks keep order and cover every page exactly once.
+        chunks = ingest_ocr._chunks(list(range(1, 11)), 3)
+        self.assertEqual(sum(len(chunk) for chunk in chunks), 10)
+        self.assertEqual([page for chunk in chunks for page in chunk], list(range(1, 11)))
+        self.assertLessEqual(len(chunks), 3)
+        self.assertEqual(ingest_ocr._chunks([7], 4), [[7]])
+        self.assertEqual(ingest_ocr._chunks([], 4), [])
+
+    def test_render_pages_long_sides_hint_skips_pdfplumber(self):
+        # Worker threads must not re-parse the source PDF: passing precomputed
+        # page long edges to render_pages produces the same PNGs and never
+        # opens the file through pdfplumber.
+        from utils import pdf_render
+
+        pdf = self.write_pdf(
+            [{"lines": [("HELLO WORLD", 20, 100)]}, {"lines": [("SECOND LINE", 20, 140)]}]
+        )
+        out_hinted = self.tmp / "hinted"
+        with mock.patch("pdfplumber.open", side_effect=AssertionError("pdfplumber opened")):
+            hinted = pdf_render.render_pages(
+                pdf, out_hinted, pages=[1, 2], dpi=200,
+                max_long_side=pdf_render.DEFAULT_MAX_LONG_SIDE,
+                long_sides=[200.0, 200.0],
+            )
+        out_measured = self.tmp / "measured"
+        measured = pdf_render.render_pages(
+            pdf, out_measured, pages=[1, 2], dpi=200,
+            max_long_side=pdf_render.DEFAULT_MAX_LONG_SIDE,
+        )
+        self.assertEqual([p.name for p in hinted], [p.name for p in measured])
+        for a, b in zip(hinted, measured):
+            self.assertEqual(a.read_bytes(), b.read_bytes())
+
     def test_empty_page_list_returns_empty_list(self):
         pdf = self.write_pdf([{"lines": [("FIRST", 20, 100)]}])
         self.assertEqual(ingest_ocr.extract_anchors(pdf, "doc-1", pages=[], dpi=200), [])

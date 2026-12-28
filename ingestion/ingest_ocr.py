@@ -27,11 +27,22 @@ requested "+"-joined lang string must be installed for tesseract, or a
 RuntimeError lists what is available. There is no silent fallback to eng,
 so requesting a missing pack (e.g. deu) fails loudly instead of quietly
 misreading German documents.
+
+Extraction is parallel by default: the selected pages are split into
+contiguous chunks, one per worker thread (default os.cpu_count() - 2,
+at least 1), and each worker renders and OCRs its chunk independently.
+OMP_THREAD_LIMIT is pinned to 1 at import time so each tesseract child
+uses a single OpenMP thread and the workers spread across cores instead
+of oversubscribing them. Output order is unchanged: anchors come back
+by page then line, exactly as a serial run would produce.
 """
 
 from __future__ import annotations
 
+import math
+import os
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Optional, Sequence
 
@@ -49,6 +60,10 @@ DEFAULT_LANG = "eng"
 # unreliable on sparse pages; below this the page is OCR'd as rendered.
 ORIENTATION_MIN_CONFIDENCE = 5
 
+# Each tesseract invocation is its own process; one OpenMP thread per
+# process keeps N parallel workers from multiplying into N*N threads.
+os.environ.setdefault("OMP_THREAD_LIMIT", "1")
+
 
 def extract_anchors(
     pdf_path: Path | str,
@@ -56,6 +71,7 @@ def extract_anchors(
     pages: Optional[Sequence[int]] = None,
     lang: str = DEFAULT_LANG,
     dpi: int = pdf_render.DEFAULT_DPI,
+    workers: Optional[int] = None,
 ) -> list[dict[str, Any]]:
     """Extract one anchor per visual line from PDF pages via tesseract.
 
@@ -66,6 +82,9 @@ def extract_anchors(
     lang: tesseract language string, "+"-joined (eng, deu, eng+deu),
     defaulting to eng. Missing language packs raise RuntimeError.
     Out-of-range page numbers raise ValueError.
+    workers: page-processing threads; None means max(1, cpu_count - 2).
+    Output does not depend on this: anchors are always ordered by page
+    then line.
 
     Returns anchor dicts matching the contract in ingestion.anchors,
     ordered by page then line. Each anchor is validated before returning.
@@ -85,21 +104,88 @@ def extract_anchors(
         if not selected:
             return []
 
-        with tempfile.TemporaryDirectory() as tmp:
-            pngs = pdf_render.render_pages(
-                pdf_path, tmp, pages=selected, dpi=dpi,
-                max_long_side=pdf_render.DEFAULT_MAX_LONG_SIDE,
+        # Touch every pdfplumber page object up front, on the main thread:
+        # lazy page parsing goes through shared caches that are not
+        # thread-safe, and workers only ever see plain values.
+        meta: dict[int, tuple[float, float, int, Any]] = {}
+        for page_no in selected:
+            page = pdf.pages[page_no - 1]
+            meta[page_no] = (
+                float(page.width),
+                float(page.height),
+                int(page.rotation),
+                anchors.recorded_cropbox(page),
             )
-            out: list[dict[str, Any]] = []
-            for png in pngs:
-                page_no = int(png.stem.rsplit("-", 1)[1])
-                page = pdf.pages[page_no - 1]
-                # Pixel boxes are scaled with the dpi that page actually
-                # rendered at; oversized pages render lower than dpi.
-                page_dpi = pdf_render.effective_dpi(
-                    max(page.width, page.height), dpi, pdf_render.DEFAULT_MAX_LONG_SIDE
-                )
-                out.extend(_png_anchors(page, png, doc_id, page_no, page_dpi, lang))
+
+    # Page long edges for the render dpi cap, computed once here. Passing
+    # them to render_pages keeps worker threads out of pdfplumber: parsing
+    # is pure Python, so concurrent parses would serialize on the GIL and
+    # dominate the run for large scanned PDFs.
+    long_sides = [0.0] * n_pages
+    for page_no, (page_width, page_height, _rotation, _cropbox) in meta.items():
+        long_sides[page_no - 1] = max(page_width, page_height)
+
+    chunks = _chunks(selected, workers if workers is not None else _default_workers())
+    if len(chunks) == 1:
+        return _extract_chunk(pdf_path, chunks[0], doc_id, dpi, lang, meta, long_sides)
+
+    with ThreadPoolExecutor(max_workers=len(chunks)) as pool:
+        futures = [
+            pool.submit(_extract_chunk, pdf_path, chunk, doc_id, dpi, lang, meta, long_sides)
+            for chunk in chunks
+        ]
+        out: list[dict[str, Any]] = []
+        for future in futures:
+            out.extend(future.result())
+    return out
+
+
+def _default_workers() -> int:
+    """Default worker count: cpu_count - 2, at least 1."""
+    return max(1, (os.cpu_count() or 1) - 2)
+
+
+def _chunks(items: Sequence[int], n: int) -> list[list[int]]:
+    """Split items into at most n contiguous, order-preserving chunks."""
+    if not items:
+        return []
+    n = max(1, min(n, len(items)))
+    size = math.ceil(len(items) / n)
+    return [list(items[i:i + size]) for i in range(0, len(items), size)]
+
+
+def _extract_chunk(
+    pdf_path: Path,
+    page_nos: Sequence[int],
+    doc_id: str,
+    dpi: int,
+    lang: str,
+    meta: dict[int, tuple[float, float, int, Any]],
+    long_sides: Sequence[float],
+) -> list[dict[str, Any]]:
+    """Render and OCR a contiguous page chunk, returning anchors in page
+    order. Rendering is one batched pdftoppm call per chunk, and the page
+    sizes come from the caller's long_sides, so no worker re-parses the
+    PDF with pdfplumber.
+    """
+    out: list[dict[str, Any]] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        pngs = pdf_render.render_pages(
+            pdf_path, tmp, pages=list(page_nos), dpi=dpi,
+            max_long_side=pdf_render.DEFAULT_MAX_LONG_SIDE,
+            long_sides=long_sides,
+        )
+        for png in pngs:
+            page_no = int(png.stem.rsplit("-", 1)[1])
+            page_width, page_height, rotation, cropbox = meta[page_no]
+            # Pixel boxes are scaled with the dpi that page actually
+            # rendered at; oversized pages render lower than dpi.
+            page_dpi = pdf_render.effective_dpi(
+                max(page_width, page_height), dpi, pdf_render.DEFAULT_MAX_LONG_SIDE
+            )
+            out.extend(
+                _png_anchors(doc_id, page_no, rotation, cropbox, page_width, page_height, png, page_dpi, lang)
+            )
     return out
 
 
@@ -120,10 +206,17 @@ def _check_langs(lang: str) -> None:
 
 
 def _png_anchors(
-    page: Any, png: Path, doc_id: str, page_no: int, dpi: int, lang: str
+    doc_id: str,
+    page_no: int,
+    rotation: int,
+    cropbox: Any,
+    page_width: float,
+    page_height: float,
+    png: Path,
+    dpi: int,
+    lang: str,
 ) -> list[dict[str, Any]]:
-    cropbox = anchors.recorded_cropbox(page)
-    words = _ocr_lines(png, page.width, page.height, dpi, lang)
+    words = _ocr_lines(png, page_width, page_height, dpi, lang)
 
     out: list[dict[str, Any]] = []
     for idx, (bbox, text) in enumerate(words, start=1):
@@ -133,7 +226,7 @@ def _png_anchors(
                 doc_id=doc_id,
                 page=page_no,
                 source_kind="ocr",
-                rotation=int(page.rotation),
+                rotation=rotation,
                 cropbox=cropbox,
                 bbox=bbox,
                 text=text,
